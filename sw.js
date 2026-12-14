@@ -1,8 +1,11 @@
 // Service Worker para soporte offline y apertura de notificaciones.
 
-const CACHE_NAME = 'habitus-v2';
+const CACHE_NAME = 'habitus-v5';
 const ASSETS = [
   'index.html',
+  'inventario.js',
+  'notificaciones.js',
+  'respaldo.js',
   'manifest.webmanifest',
   'icon.svg'
 ];
@@ -22,16 +25,24 @@ self.addEventListener('install', event => {
 // Activar y reclamar clientes inmediatamente
 self.addEventListener('activate', event => {
   event.waitUntil(
-    self.clients.claim()
+    caches.keys()
+      .then(claves => Promise.all(claves.filter(c => c !== CACHE_NAME).map(c => caches.delete(c))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Responder desde el caché sin internet o buscar en la red
+// Primero la red (así llegan las actualizaciones); sin internet, la copia guardada.
 self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.hostname === 'api.github.com') return;
   event.respondWith(
-    caches.match(event.request).then(response => {
-      return response || fetch(event.request);
-    })
+    fetch(event.request).then(res => {
+      if (res.ok || res.type === 'opaque') {
+        const copia = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(event.request, copia));
+      }
+      return res;
+    }).catch(() => caches.match(event.request))
   );
 });
 
@@ -47,7 +58,7 @@ self.addEventListener('notificationclick', event => {
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow('/');
+        return self.clients.openWindow('./');
       }
     })
   );

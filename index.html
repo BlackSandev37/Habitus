@@ -223,7 +223,7 @@
         const HORA_EN_MS = 60 * 60 * 1000;
         const CLAVE_BACKUP_LOCAL = 'habitus_backup_local_v1';
         const CLAVE_ENDPOINT_NUBE = 'habitus_cloud_endpoint';
-        const GITHUB_REPOSITORIO = 'BlackSandev37/Habitus';
+        const GITHUB_REPOSITORIO = 'BlackSandev37/Habitus-datos';
         const GITHUB_ARCHIVO_BACKUP = 'habitus-backup.json';
         const CLAVE_TOKEN_GITHUB = 'habitus_github_token';
         let revisionNotificacionesEnCurso = false;
@@ -243,7 +243,8 @@
                 tagsMovimientos,
                 rachaActual,
                 ultimoDiaAcceso,
-                logsNotificacionesEnviadas
+                logsNotificacionesEnviadas,
+                ...window.Inventario?.estado()
             };
         }
 
@@ -306,6 +307,7 @@
 
         async function obtenerBackupGithub(token) {
             const respuesta = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORIO}/contents/${GITHUB_ARCHIVO_BACKUP}?ref=main`, {
+                cache: 'no-store',
                 headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` }
             });
             if (respuesta.status === 404) return null;
@@ -351,7 +353,7 @@
         }
 
         async function sincronizarGithubAutomaticamente() {
-            if (!tokenGithubActivo) return;
+            if (!window.Respaldo || !tokenGithubActivo) return;
             if (sincronizacionGithubEnCurso) {
                 sincronizacionGithubPendiente = true;
                 return;
@@ -425,6 +427,7 @@
                 tagsIdeas = [...new Set([...tagsIdeas, ...(remoto.tagsIdeas || [])])];
                 tagsMovimientos = [...new Set([...tagsMovimientos, ...(remoto.tagsMovimientos || [])])];
                 rachaActual = Math.max(rachaActual, Number(remoto.rachaActual) || 0);
+                window.Inventario?.fusionar(remoto);
                 persistirEstado();
                 actualizarOpcionesTags();
                 renderCalendario();
@@ -936,6 +939,7 @@
                 tipo: selectorTipoMovimiento.value,
                 concepto,
                 tag: selectorTagMovimiento.value,
+                cuenta: document.getElementById('cuenta-nueva').value,
                 fecha: obtenerFechaLocalStr(obtenerFechaLocal())
             };
             movimientos.unshift(movimiento);
@@ -953,6 +957,7 @@
         }
 
         window.eliminarMovimiento = function(id) {
+            if (window.Inventario?.alBorrarDinero(id)) return;
             movimientos = movimientos.filter(movimiento => movimiento.id !== id);
             localStorage.setItem('habitus_v6_movimientos', JSON.stringify(movimientos));
             persistirEstado();
@@ -966,6 +971,7 @@
             const hasta = filtroHastaMovimiento.value;
             const visibles = movimientos.filter(movimiento =>
                 (!tipo || movimiento.tipo === tipo) && (!tag || movimiento.tag === tag) && estaEnRango(movimiento.fecha, desde, hasta)
+                && (!document.getElementById('cuenta-filtro')?.value || window.Inventario.cuentaDe(movimiento) === document.getElementById('cuenta-filtro').value)
             );
             const balance = visibles.reduce((total, movimiento) =>
                 total + (movimiento.tipo === 'ingreso' ? movimiento.monto : -movimiento.monto), 0
@@ -978,6 +984,7 @@
                         ${movimiento.tag ? `<div class="mb-2">${crearTagBadge(movimiento.tag)}</div>` : ''}
                         <p class="text-sm text-zinc-200 truncate">${escaparHtml(movimiento.concepto)}</p>
                         <p class="text-[10px] text-[#52525b] font-mono">${escaparHtml(movimiento.fecha)}</p>
+                        ${window.Inventario?.selectorCuenta(movimiento) || ''}
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="text-sm font-bold whitespace-nowrap ${movimiento.tipo === 'ingreso' ? 'text-emerald-400' : 'text-rose-400'}">${movimiento.tipo === 'ingreso' ? '+' : '-'}$${movimiento.monto.toFixed(2)}</span>
@@ -1020,11 +1027,11 @@
 
         // TABS NAVEGACIÓN Y DIARIO
         function switchTab(activeTab, showView) {
-            [tabPlanificador, tabDiario, tabContabilidad, tabPersonal].forEach(tab => {
+            [tabPlanificador, tabDiario, tabContabilidad, document.getElementById('tab-inventario'), tabPersonal].forEach(tab => {
                 tab.classList.toggle('text-white', tab === activeTab);
                 tab.classList.toggle('text-[#52525b]', tab !== activeTab);
             });
-            [viewPlanificador, viewDiario, viewContabilidad, viewPersonal].forEach(view => {
+            [viewPlanificador, viewDiario, viewContabilidad, document.getElementById('view-inventario'), viewPersonal].forEach(view => {
                 view.classList.toggle('hidden', view !== showView);
             });
         }
@@ -1117,7 +1124,10 @@
         renderIdeas();
         renderMovimientos();
         procesarTiempoReal();
-        if (tokenGithubActivo) restaurarBackupGithub();
     </script>
+    <script src="inventario.js"></script>
+    <script src="notificaciones.js"></script>
+    <script src="respaldo.js"></script>
+    <script>document.getElementById('tab-inventario').onclick = () => switchTab(document.getElementById('tab-inventario'), document.getElementById('view-inventario'));</script>
 </body>
 </html>
